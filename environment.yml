@@ -5,10 +5,11 @@ channels:
 - defaults
 dependencies:
 - pip
-- python=3.6
+- python=3.9
 - nltk
+- scipy<=1.8
 - scikit-learn
-- pytorch=1.0.0
+- pytorch
 - pandas
 - h5py
 - cython

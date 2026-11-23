@@ -274,10 +274,9 @@ def main():
         model_c.load_state_dict(state_cm['model'])
         if opt.progress:
             log.info(f'early stopping, loading from epoch: {state_fm["epoch"]} with val_acc_best: {state_fm["val_acc_best"]}')
-#     test_acc = test_regression(
-#         model_f, model_c, feat_dict['test'], label_dict['test'].to(opt.device), metric = opt.metric)
-#     test_acc_threshold = {'R8': 93, 'R52': 85, 'ohsumed': 55, 'mr': 67}
-#     if test_acc * 100.0 > test_acc_threshold[opt.dataset]:
+    test_acc = test_regression(
+        model_f, model_c, feat_dict['test'], label_dict['test'].to(opt.device), metric = opt.metric)
+    test_acc_threshold = {'R8': 93, 'R52': 85, 'ohsumed': 55, 'mr': 67}
     log.info(
             f'"|| last train_acc": {train_acc*100.0:.2f}%, '
             f'"|| best train_acc": {train_acc_best*100.0:.2f}%, '

@@ -5,6 +5,7 @@ import nltk
 from nltk.wsd import lesk
 from nltk.corpus import wordnet as wn
 from hype.hyla_utils import clean_str, loadWord2Vec
+from dataset_utils import load_dataset
 import argparse
 import random
 from collections import Counter
@@ -21,17 +22,11 @@ args = parser.parse_args()
 
 dataset = args.dataset
 
-train_val_ids = []
-test_ids = []
+# Raw documents in corpus order, with the split and label of each document
+doc_content_list, splits, _ = load_dataset(dataset)
 
-with open('datasets/raw_data/' + dataset + '.txt', 'r') as f:
-    lines = f.readlines()
-    for id, line in enumerate(lines):
-        _, data_name, data_label = line.strip().split("\t")
-        if data_name.find('test') != -1:
-            test_ids.append(id)
-        elif data_name.find('train') != -1:
-            train_val_ids.append(id)
+train_val_ids = [i for i, split in enumerate(splits) if split == 'train']
+test_ids = [i for i, split in enumerate(splits) if split == 'test']
 
 idx = list(range(len(train_val_ids)))
 random.shuffle(idx)
@@ -45,12 +40,6 @@ train_val_size = len(train_val_ids)
 val_size = int(0.1 * train_val_size)
 train_size = train_val_size - val_size
 train_ids, val_ids = train_val_ids[:train_size], train_val_ids[train_size:]
-
-doc_content_list = []
-f = open('datasets/corpus/' + dataset + '.txt', 'rb')
-for line in f.readlines():
-    doc_content_list.append(line.strip().decode('latin1'))
-f.close()
 
 # with open('datasets/data/ind.train.ids', "w") as f:
 #     f.write('\n'.join([str(i) for i in train_ids]))

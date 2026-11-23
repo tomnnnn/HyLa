@@ -8,6 +8,7 @@ import pickle as pkl
 import networkx as nx
 import scipy.sparse as sp
 from hype.hyla_utils import loadWord2Vec, clean_str
+from dataset_utils import load_dataset
 from math import log
 from sklearn import svm
 from nltk.corpus import wordnet as wn
@@ -32,31 +33,26 @@ dataset = args.dataset
 word_embeddings_dim = args.embedding_dim
 word_vector_map = {} # TODO: modify this to use embedding
 
-doc_name_list = []
 train_val_ids = []
 test_ids = []
-label_names = set()
 train_val_labels = []
 test_labels = []
 
-with open('datasets/raw_data/' + dataset + '.txt', 'r') as f:
-    lines = f.readlines()
-    for id, line in enumerate(lines):
-        doc_name_list.append(line.strip())
-        _, data_name, data_label = line.strip().split("\t")
-        if data_name.find('test') != -1:
-            test_ids.append(id)
-        elif data_name.find('train') != -1:
-            train_val_ids.append(id)
-        label_names.add(data_label)
-    label_names = list(label_names)
-    label_names_to_index = {name:i for i, name in enumerate(label_names)}
-    for id, line in enumerate(lines):
-        _, data_name, data_label_name = line.strip().split("\t")
-        if data_name.find('test') != -1:
-            test_labels.append(label_names_to_index[data_label_name])
-        elif data_name.find('train') != -1:
-            train_val_labels.append(label_names_to_index[data_label_name])
+# Raw documents in corpus order, with the split and label of each document
+doc_content_list, splits, labels = load_dataset(dataset)
+
+for id, split in enumerate(splits):
+    if split == 'test':
+        test_ids.append(id)
+    else:
+        train_val_ids.append(id)
+# keep the order in which labels first appear
+label_names = list(dict.fromkeys(labels))
+label_names_to_index = {name:i for i, name in enumerate(label_names)}
+for id in train_val_ids:
+    train_val_labels.append(label_names_to_index[labels[id]])
+for id in test_ids:
+    test_labels.append(label_names_to_index[labels[id]])
 
 with open('datasets/corpus/' + dataset + '_labels.txt', 'w') as f:
     f.write('\n'.join(label_names))

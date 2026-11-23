@@ -11,7 +11,7 @@ import torch.nn.functional as F
 import json
 from networkx.readwrite import json_graph
 import pdb
-from scipy.sparse.linalg.eigen.arpack import eigsh
+from scipy.sparse.linalg import eigsh
 import re
 from time import perf_counter
 import tabulate
@@ -356,7 +356,7 @@ def load_data_airport(dataset_str, data_path, return_label=False):
     graph = pkl.load(open(os.path.join(data_path, dataset_str + '.p'), 'rb'))
 #     graph = pkl.load(open(datapath, 'rb'))
     adj = nx.adjacency_matrix(graph)
-    features = np.array([graph.node[u]['feat'] for u in graph.nodes()])
+    features = np.array([graph.nodes[u]['feat'] for u in graph.nodes()])
     if return_label:
         label_idx = 4
         labels = features[:, label_idx]
@@ -470,7 +470,7 @@ def load_ppi(data_path):
     #standarizing features
     from sklearn.preprocessing import StandardScaler
 
-    train_ids = np.array([id_map[n] for n in G.nodes() if not G.node[n]['val'] and not G.node[n]['test']])
+    train_ids = np.array([id_map[n] for n in G.nodes() if not G.nodes[n]['val'] and not G.nodes[n]['test']])
     train_feats = features_[train_ids[:,0]]
     scaler = StandardScaler()
     scaler.fit(train_feats)
