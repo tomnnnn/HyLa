@@ -39,12 +39,12 @@ def PoissonKernel(X, b):
 
 def sparse_mx_to_torch_sparse_tensor(sparse_mx):
     """Convert a scipy sparse matrix to a torch sparse tensor."""
-    sparse_mx = sparse_mx.tocoo().astype(np.float64)
+    sparse_mx = sparse_mx.tocoo().astype(np.float32)
     indices = torch.from_numpy(
         np.vstack((sparse_mx.row, sparse_mx.col)).astype(np.int64))
     values = torch.from_numpy(sparse_mx.data)
     shape = torch.Size(sparse_mx.shape)
-    return torch.sparse.DoubleTensor(indices, values, shape)
+    return torch.sparse_coo_tensor(indices, values, shape)
 
 
 def accuracy(output, labels):
@@ -83,9 +83,8 @@ def sgc_precompute(adj, features, degree):
 
 def acc_f1(output, labels, average='micro'):
     preds = output.max(1)[1].type_as(labels)
-    if preds.is_cuda:
-        preds = preds.cpu()
-        labels = labels.cpu()
+    preds = preds.detach().cpu().numpy() if torch.is_tensor(preds) else preds
+    labels = labels.detach().cpu().numpy() if torch.is_tensor(labels) else labels
     accuracy = accuracy_score(preds, labels)
     f1 = f1_score(preds, labels, average=average)
     return accuracy, f1

@@ -175,9 +175,13 @@ def main():
     logging.basicConfig(level=log_level, format='%(message)s', stream=sys.stdout)
 
     # set default tensor type
-    torch.set_default_tensor_type('torch.DoubleTensor')
     # set device
-    opt.device = torch.device(f'cuda:{opt.gpu}' if opt.gpu >= 0 and torch.cuda.is_available() else 'cpu')
+    if opt.gpu >= 0 and torch.cuda.is_available():
+        opt.device = torch.device(f'cuda:{opt.gpu}')
+    elif getattr(torch.backends, 'mps', None) is not None and torch.backends.mps.is_available():
+        opt.device = torch.device('mps')
+    else:
+        opt.device = torch.device('cpu')
     
     # here for loading adj things for classification task
     data_path = f'{currentdir}/datasets/' + opt.dataset + '/'
