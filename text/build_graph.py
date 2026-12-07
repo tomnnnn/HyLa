@@ -25,7 +25,11 @@ parser.add_argument('--dataset', type=str, default='20ng',
 parser.add_argument('--embedding_dim', type=int, default=300,
                     help='word and document embedding size.')
 parser.add_argument('--feature', action='store_true', default=False, help='only generate document-word feature matrix.')
+parser.add_argument('--seed', type=int, default=42,
+                    help='seed for the train/val/test shuffles, keeps the processed splits reproducible')
 args = parser.parse_args()
+
+random.seed(args.seed)
 
 # build corpus
 dataset = args.dataset

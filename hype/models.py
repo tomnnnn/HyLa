@@ -21,6 +21,7 @@ class HyLa(nn.Module):
     def forward(self):
         with torch.no_grad():
             e_all = self.manifold.normalize(self.lt.weight)
+        e_all = self.manifold.to_poincare_ball(e_all)
         PsK = PoissonKernel(e_all, self.boundary.to(e_all.device))
         angles = self.Lambdas.to(e_all.device)/2.0 * torch.log(PsK)
         eigs = torch.cos(angles + self.bias.to(e_all.device)) * torch.sqrt(PsK)**(self.dim-1)
@@ -43,13 +44,16 @@ class RFF(nn.Module):
         self.lt = manifold.allocate_lt(size, dim, sparse)
         self.manifold.init_weights(self.lt)
         self.norm = 1. / np.sqrt(dim)
-        self.Lambdas = nn.Parameter(torch.from_numpy(np.random.normal(loc=0, scale=scale, size=(dim, HyLa_fdim))), requires_grad=False) 
-        self.bias = nn.Parameter(torch.from_numpy(np.random.uniform(0, 2 * np.pi, size=HyLa_fdim)),requires_grad=False)
+        self.Lambdas = nn.Parameter(torch.from_numpy(np.random.normal(loc=0, scale=scale, size=(dim, HyLa_fdim))).float(), requires_grad=False) 
+        self.bias = nn.Parameter(torch.from_numpy(np.random.uniform(0, 2 * np.pi, size=HyLa_fdim)).float(),requires_grad=False)
     
     def forward(self):
         with torch.no_grad():
             e_all = self.manifold.normalize(self.lt.weight)
-        features = self.norm * np.sqrt(2) * torch.cos(e_all @ self.Lambdas + self.bias)
+        e_all = self.manifold.to_poincare_ball(e_all)
+        lambdas = self.Lambdas.to(device=e_all.device, dtype=e_all.dtype)
+        bias = self.bias.to(device=e_all.device, dtype=e_all.dtype)
+        features = self.norm * np.sqrt(2) * torch.cos(e_all @ lambdas + bias)
         return features
     
     def optim_params(self):

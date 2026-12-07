@@ -46,7 +46,7 @@ class PoincareManifold(EuclideanManifold):
             ).expand_as(d_p._values())
             n_vals = d_p._values() * ((1 - p_sqnorm) ** 2) / 4
             n_vals.renorm_(2, 0, 5)
-            d_p = th.sparse.DoubleTensor(d_p._indices(), n_vals, d_p.size())
+            d_p = th.sparse_coo_tensor(d_p._indices(), n_vals, d_p.size())
         else:
             p_sqnorm = th.sum(p ** 2, dim=-1, keepdim=True)
             d_p = d_p * ((1 - p_sqnorm) ** 2 / 4).expand_as(d_p)

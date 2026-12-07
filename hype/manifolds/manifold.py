@@ -16,6 +16,10 @@ class Manifold(object):
     def normalize(self, u):
         return u
 
+    def to_poincare_ball(self, u):
+        """Map points to Poincare ball coordinates (identity by default)."""
+        return u
+
     @abstractmethod
     def distance(self, u, v):
         """

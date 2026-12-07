@@ -151,8 +151,27 @@ def main():
     opt = parser.parse_args()
     
     if opt.tuned:
-        with open(f'{currentdir}/hyper_parameters_{opt.he_dim}d.json',) as f:
-            hyper_parameters = json.load(f)[opt.dataset]
+        # Prefer hyper-parameters tuned for the selected manifold, falling back
+        # to the manifold-agnostic file shipped with the repo.
+        tuned = None
+        candidates = [
+            f'{currentdir}/hyper_parameters_{opt.he_dim}d_{opt.manifold}.json',
+            f'{currentdir}/hyper_parameters_{opt.he_dim}d.json',
+        ]
+        for tuned_path in candidates:
+            if not os.path.exists(tuned_path):
+                continue
+            with open(tuned_path,) as f:
+                tuned_for_path = json.load(f)
+            if opt.dataset in tuned_for_path:
+                tuned = tuned_for_path[opt.dataset]
+                break
+        if tuned is None:
+            raise KeyError(
+                f'no tuned hyper-parameters for dataset {opt.dataset!r}; '
+                f'looked in: {", ".join(candidates)}'
+            )
+        hyper_parameters = tuned
         opt.he_dim = hyper_parameters['he_dim']
         opt.hyla_dim = hyper_parameters['hyla_dim']
         opt.order = hyper_parameters['order']
@@ -228,9 +247,11 @@ def main():
     if opt.manifold == 'euclidean':
 #         optimizer_f = torch.optim.Adam(model_f.parameters(), lr=opt.lr_e)# weight_decay=1.3e-5
         optimizer_f = torch.optim.SGD(model_f.parameters(), lr=opt.lr_e)
-    elif opt.manifold == 'poincare':
+    elif opt.manifold in ('poincare', 'lorentz'):
         optimizer_f = RiemannianSGD(model_f.optim_params(), lr=opt.lr_e)
-    
+    else:
+        raise NotImplementedError(f'optimizer not implemented for manifold: {opt.manifold}')
+
     # build classification SGC models and setup optimizers
     model_c = get_model("SGC", opt.hyla_dim, data['labels'].max().item()+1).to(opt.device)
     if opt.optim_type == 'sgd':

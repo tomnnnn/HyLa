@@ -4,49 +4,59 @@
 #PBS -o logs/
 #PBS -j oe
 
-export HOME=/auto/brno2/brno2/tomn
-cd $HOME/hyla/nc
-conda activate hyla
-export CUDA_VISIBLE_DEVICES=0
+manifold=lorentz
+suff=$manifold
+n=10
 
 datasets=("citeseer" "cora" "disease_nc" "pubmed")
 
+mv "results_$suff.txt" "results_$suff.txt.bak" 2>/dev/null
+
 for ds in "${datasets[@]}"; do
 	echo "Running for dataset $ds..."
-	echo "$ds" >> results.txt
-	python3 HyLa.py \
-	       -manifold poincare \
-	       -model hyla \
-	       -use_feats \
-	       -he_dim 16 \
-	       -quiet \
-	       -dataset $ds \
-	       -tuned >> results.txt
+	echo "$ds" >> results_$suff.txt
+	for ((i = 1; i <= $n; i++)); do
+		python3 -u HyLa.py \
+			   -manifold $manifold \
+			   -model hyla \
+			   -use_feats \
+			   -he_dim 16 \
+			   -quiet \
+			   -dataset $ds \
+			   -seed $i \
+			   -tuned >> results_$suff.txt
+	done
 done
 
 ds="airport"
 echo "Running for dataset $ds..."
-echo "$ds" >> results.txt
-python3 HyLa.py \
-       -manifold poincare \
-       -model hyla \
-       -he_dim 16 \
-       -quiet \
-       -dataset $ds \
-       -tuned >> results.txt
+echo "$ds" >> results_$suff.txt
+for ((i = 1; i <= $n; i++)); do
+	python3 -u HyLa.py \
+		   -manifold $manifold \
+		   -model hyla \
+		   -he_dim 16 \
+		   -quiet \
+		   -dataset $ds \
+		   -seed $i \
+		   -tuned >> results_$suff.txt
+done
 
 ds="reddit"
 echo "Running for dataset $ds..."
-echo "$ds" >> results.txt
-python3 HyLa.py \
-       -manifold poincare \
-       -model hyla \
-       -he_dim 16 \
-       -quiet \
-       -dataset $ds \
-       -inductive \
-       -use_feats \
-       -tuned >> results.txt
+echo "$ds" >> results_$suff.txt
+for ((i = 1; i <= $n; i++)); do
+	python3 -u HyLa.py \
+		   -manifold $manifold \
+		   -model hyla \
+		   -he_dim 16 \
+		   -quiet \
+		   -dataset $ds \
+		   -inductive \
+		   -use_feats \
+		   -seed $i \
+		   -tuned >> results_$suff.txt
+done
 
 
 

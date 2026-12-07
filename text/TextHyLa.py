@@ -139,7 +139,7 @@ def main():
     parser.add_argument('-order', type=int, default=1,
                         help='order of adjaceny matrix in SGC precomputation, only for transductive experiments')
     parser.add_argument('-manifold', type=str, default='poincare',
-                        choices=['poincare', 'euclidean', 'none'], help='model of hyperbolic space')   
+                        choices=list(MANIFOLDS.keys()) + ['none'], help='model of hyperbolic space')   
     parser.add_argument('-model', type=str, default='hyla',
                         choices=['hyla', 'rff', 'none'], help='feature model class, hyla|rff|none')
     parser.add_argument('-lr_e', type=float, default=0.1,
@@ -162,6 +162,9 @@ def main():
     parser.add_argument('-sparse', default=True, action='store_true',
                         help='Use sparse gradients for embedding table')
     parser.add_argument('-quiet', action='store_true', default=False)
+    parser.add_argument('-no_hyperparams', action='store_true', default=False,
+                        help='use the command-line hyperparameters instead of the '
+                             'tuned JSON files (used by tune-text.py)')
     parser.add_argument('-lre_type', choices=['scale', 'constant'], default='constant')
     parser.add_argument('-optim_type', choices=['adam', 'sgd'], default='adam', help='optimizer used for the classification SGC model')
     parser.add_argument('-metric', choices=['acc', 'f1', 'mr'], default='acc', help='what metrics to report')    
@@ -169,20 +172,39 @@ def main():
     parser.add_argument('-inductive', action='store_true', default=False, help='whether embed in the feature level, otherwise node level')
     opt = parser.parse_args()
     
-    ## comment following lines during hyper-parameter tuning
-    if opt.inductive:
-        with open(f'{currentdir}/hyper_parameters_inductive.json',) as f:
-            hyper_parameters = json.load(f)[opt.dataset][opt.manifold]
-    else:
-        with open(f'{currentdir}/hyper_parameters_transductive.json',) as f:
-            hyper_parameters = json.load(f)[opt.dataset]
-        opt.order = hyper_parameters['order']
-    opt.he_dim = hyper_parameters['he_dim']
-    opt.hyla_dim = hyper_parameters['hyla_dim']
-    opt.lambda_scale = hyper_parameters['lambda_scale']
-    opt.lr_e = hyper_parameters['lr_e']
-    opt.lr_c = hyper_parameters['lr_c']
-    opt.epochs = hyper_parameters['epochs']
+    ## Hyperparameters come from the tuned JSON files unless the tuning script
+    ## asks for the command-line values with -no_hyperparams.
+    ##
+    ## Output of tune-text.py is manifold specific:
+    ##   transductive -> hyper_parameters_transductive_{manifold}.json
+    ##   inductive    -> hyper_parameters_inductive_{manifold}.json
+    ## Both use the flat {dataset: {params}} layout.  When the manifold-specific
+    ## file is missing we fall back to the shipped manifold-agnostic files.
+    if not opt.no_hyperparams:
+        hyper_parameters = None
+        if opt.inductive:
+            tuned_path = f'{currentdir}/hyper_parameters_inductive_{opt.manifold}.json'
+            if os.path.exists(tuned_path):
+                with open(tuned_path,) as f:
+                    hyper_parameters = json.load(f).get(opt.dataset)
+            if hyper_parameters is None:
+                with open(f'{currentdir}/hyper_parameters_inductive.json',) as f:
+                    hyper_parameters = json.load(f)[opt.dataset][opt.manifold]
+        else:
+            tuned_path = f'{currentdir}/hyper_parameters_transductive_{opt.manifold}.json'
+            if os.path.exists(tuned_path):
+                with open(tuned_path,) as f:
+                    hyper_parameters = json.load(f).get(opt.dataset)
+            if hyper_parameters is None:
+                with open(f'{currentdir}/hyper_parameters_transductive.json',) as f:
+                    hyper_parameters = json.load(f)[opt.dataset]
+            opt.order = hyper_parameters['order']
+        opt.he_dim = hyper_parameters['he_dim']
+        opt.hyla_dim = hyper_parameters['hyla_dim']
+        opt.lambda_scale = hyper_parameters['lambda_scale']
+        opt.lr_e = hyper_parameters['lr_e']
+        opt.lr_c = hyper_parameters['lr_c']
+        opt.epochs = hyper_parameters['epochs']
     
     opt.metric = 'mr' if opt.dataset =='mr' else 'acc'
     opt.epoch_start = 0
@@ -202,7 +224,8 @@ def main():
     if opt.gpu >= 0 and torch.cuda.is_available():
         opt.device = torch.device(f'cuda:{opt.gpu}')
     elif getattr(torch.backends, 'mps', None) is not None and torch.backends.mps.is_available():
-        print("Using Metal")
+        if opt.progress:
+            log.info('using Metal (mps)')
         opt.device = torch.device('mps')
     else:
         opt.device = torch.device('cpu')
@@ -251,10 +274,10 @@ def main():
     if opt.manifold in ['euclidean', 'none']:
         optimizer_f = torch.optim.Adam(model_f.parameters(), lr=opt.lr_e)# weight_decay=1.3e-5
 #         optimizer_f = torch.optim.SGD(model_f.parameters(), lr=opt.lr_e)# weight_decay=1.3e-5
-    elif opt.manifold == 'poincare':
+    elif opt.manifold in ('poincare', 'lorentz'):
         optimizer_f = RiemannianSGD(model_f.optim_params(), lr=opt.lr_e)
     else:
-        raise NotImplemented
+        raise NotImplementedError(f'optimizer not implemented for manifold: {opt.manifold}')
     
     model_c = get_model("SGC", opt.hyla_dim , nclass).to(opt.device)
     if opt.optim_type == 'sgd':

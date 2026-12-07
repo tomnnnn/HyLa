@@ -8,34 +8,46 @@
 #SBATCH -t 12:00:00
 #SBATCH --partition=gpu  --gres=gpu:1
 
-export HOME=/auto/brno2/brno2/tomn
-cd $HOME/hyla/text
-conda activate hyla
-export CUDA_VISIBLE_DEVICES=0
+# all paths below are relative to the text/ directory
+cd "$(dirname "$0")" || exit 1
+
+manifold=lorentz
+suff=$manifold
+n=10
+preproc_seed=42
+
 datasets=("R8" "R52" "ohsumed" "mr")
 
-mv results_inductive.txt results_inductive.txt.bak
-mv results_transductive.txt results_transductive.txt.bak
-       
-for ds in ${datasets[@]}; do
-python3 remove_words.py --dataset $ds
-python3 build_graph.py --dataset $ds
+for ds in "${datasets[@]}"; do
+	echo "Running for dataset $ds..."
 
-echo "$ds" >> results_inductive.txt
-echo "$ds" >> results_transductive.txt
-echo "==== $ds ===="
+	# preprocessing is seeded (preproc_seed), so the generated splits are
+	# reproducible; skip it when the graph is already built
+	if [ ! -f datasets/processed_data/ind.$ds.BCD.adj ]; then
+		python3 -u remove_words.py --dataset $ds
+		python3 -u build_graph.py --dataset $ds --seed $preproc_seed
+	fi
 
-python3 TextHyLa.py \
-       -manifold poincare \
-       -model hyla \
-       -dataset $ds \
-       -quiet \
-       -inductive >> results_inductive.txt
+	echo "$ds" >> results_transductive_$suff.txt
+	for ((i = 1; i <= $n; i++)); do
+		echo "seed=$i" >> results_transductive_$suff.txt
+		python3 -u TextHyLa.py \
+			   -manifold $manifold \
+			   -model hyla \
+			   -dataset $ds \
+			   -quiet \
+			   -seed $i >> results_transductive_$suff.txt
+	done
 
-python3 TextHyLa.py \
-       -manifold poincare \
-       -model hyla \
-       -dataset $ds \
-       -quiet \
-       >> results_transductive.txt
+	echo "$ds" >> results_inductive_$suff.txt
+	for ((i = 1; i <= $n; i++)); do
+		echo "seed=$i" >> results_inductive_$suff.txt
+		python3 -u TextHyLa.py \
+			   -manifold $manifold \
+			   -model hyla \
+			   -dataset $ds \
+			   -quiet \
+			   -seed $i \
+			   -inductive >> results_inductive_$suff.txt
+	done
 done
