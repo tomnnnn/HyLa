@@ -36,10 +36,11 @@ Custom search space (JSON, see ``BASE_SEARCH_SPACE``)::
     python tune-text.py -dataset R8 -manifold lorentz \
         -search-space my_space.json -n-trials 40
 
-The default space keeps ``he_dim`` at 50 (the value fixed in the paper) and
-searches ``hyla_dim``, ``lambda_scale``, ``lr_e``, ``lr_c`` and ``epochs``
-(plus ``order`` for transductive).  Add ``he_dim`` values to the search space
-to tune it too.
+The default space searches ``hyla_dim``, ``lambda_scale``, ``lr_e``, ``lr_c``
+and ``epochs`` (plus ``order`` for transductive), while ``he_dim`` follows the
+paper's per-dataset protocol: transductive ``mr`` uses 30 and every other
+dataset uses 50; inductive datasets all use 50.  Add ``he_dim`` values to the
+search space to tune it too, or pass ``-he_dim`` to force one value.
 
 Selection uses ``last_val_acc`` by default because ``TextHyLa.py`` evaluates the
 test set with the *final* model (unless ``-checkpoint`` early stopping is used),
@@ -92,13 +93,28 @@ INDUCTIVE_KEYS = [
 ]
 
 BASE_SEARCH_SPACE = {
-    "he_dim": [50],
     "hyla_dim": [100, 250, 500],
     "lambda_scale": [0.01, 0.1],
     "lr_e": [0.001, 0.005, 0.01, 0.05, 0.1],
     "lr_c": [0.0001, 0.001, 0.01],
     "epochs": [200],
 }
+
+# The paper (Appendix E, Table 6) keeps d0=50 for both text settings, except
+# transductive MR, which uses d0=30.
+DEFAULT_HE_DIM = 50
+DATASET_HE_DIMS = {
+    "transductive": {"mr": 30},
+    "inductive": {},
+}
+
+
+def dataset_he_dim(dataset: str, args: argparse.Namespace) -> int:
+    if args.he_dim is not None:
+        return args.he_dim
+    mode = "inductive" if args.inductive else "transductive"
+    return DATASET_HE_DIMS[mode].get(dataset, DEFAULT_HE_DIM)
+
 
 GLOBAL_DEFAULTS = {
     "he_dim": 50,
@@ -163,6 +179,16 @@ def parse_args() -> argparse.Namespace:
         default="hyla",
         choices=["hyla", "rff"],
         help="feature model (default: hyla)",
+    )
+    parser.add_argument(
+        "-he_dim",
+        type=int,
+        default=None,
+        help=(
+            "force one hyperbolic embedding dimension for every dataset "
+            "(default: paper protocol, transductive mr=30 and all others 50; "
+            "inductive all 50). Add he_dim to the search space to tune it."
+        ),
     )
     parser.add_argument(
         "-inductive",
@@ -365,6 +391,21 @@ def load_search_space(raw: str | None, args: argparse.Namespace) -> dict[str, li
             raise SystemExit(f"search-space value for {key!r} must be a non-empty list")
         space[key] = list(values)
     return space
+
+
+def with_he_dim(
+    config: dict[str, object],
+    dataset: str,
+    args: argparse.Namespace,
+    search_he_dim: bool,
+) -> dict[str, object]:
+    """Attach the paper's per-dataset embedding dimension to a configuration."""
+    config = dict(config)
+    if args.he_dim is not None:
+        config["he_dim"] = args.he_dim
+    elif not search_he_dim:
+        config["he_dim"] = dataset_he_dim(dataset, args)
+    return config
 
 
 def enumerate_configs(
@@ -782,6 +823,7 @@ def tune_dataset(dataset: str, configs: list[dict], args: argparse.Namespace) ->
 def main() -> None:
     args = parse_args()
     space = load_search_space(args.search_space, args)
+    search_he_dim = "he_dim" in space
     configs = enumerate_configs(space, args.n_trials, args.grid, args.search_seed)
 
     mode = mode_name(args)
@@ -797,12 +839,21 @@ def main() -> None:
     )
     print(f"search space: {json.dumps(space, sort_keys=True)}")
     print(f"output: {output_path}")
+    if args.he_dim is not None and search_he_dim:
+        print("note: -he_dim overrides the he_dim values in the search space")
 
     for dataset in args.datasets:
         ensure_preprocessed(dataset, args)
 
     for dataset in args.datasets:
-        report = tune_dataset(dataset, configs, args)
+        if search_he_dim:
+            print(f"\n[{dataset}] he_dim: searching {space['he_dim']}")
+        else:
+            print(f"\n[{dataset}] he_dim={dataset_he_dim(dataset, args)}")
+        dataset_configs = [
+            with_he_dim(config, dataset, args, search_he_dim) for config in configs
+        ]
+        report = tune_dataset(dataset, dataset_configs, args)
         if args.dry_run:
             continue
 

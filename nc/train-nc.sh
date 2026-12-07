@@ -49,7 +49,7 @@ for ((i = 1; i <= $n; i++)); do
 	python3 -u HyLa.py \
 		   -manifold $manifold \
 		   -model hyla \
-		   -he_dim 16 \
+		   -he_dim 50 \
 		   -quiet \
 		   -dataset $ds \
 		   -inductive \
@@ -62,3 +62,4 @@ done
 
 # 
 # remove -use_feats option for airport, add -inductive option for inductive training on reddit
+# reddit uses the paper's 50-dimensional embedding; all other datasets use 16

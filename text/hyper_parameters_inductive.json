@@ -18,6 +18,16 @@
      "lr_c": 0.01,
      "epochs": 200,
      "quiet": false
+  },
+  "lorentz":
+  {
+     "he_dim": 50,
+     "hyla_dim": 100,
+     "lambda_scale": 0.01,
+     "lr_e": 0.001, 
+     "lr_c": 0.001,
+     "epochs": 200,
+     "quiet": false
   }
  },
  "R52": 
@@ -37,6 +47,16 @@
      "hyla_dim": 100,
      "lambda_scale": 0.1,
      "lr_e": 0.1, 
+     "lr_c": 0.001,
+     "epochs": 200,
+     "quiet": false
+  },
+  "lorentz":
+  {
+     "he_dim": 50,
+     "hyla_dim": 100,
+     "lambda_scale": 0.1,
+     "lr_e": 0.005, 
      "lr_c": 0.001,
      "epochs": 200,
      "quiet": false
@@ -62,6 +82,16 @@
      "lr_c": 0.001,
      "epochs": 200,
      "quiet": false
+  },
+  "lorentz":
+  {
+     "he_dim": 50,
+     "hyla_dim": 100,
+     "lambda_scale": 0.1,
+     "lr_e": 0.001, 
+     "lr_c": 0.0001,
+     "epochs": 200,
+     "quiet": false
   }
  },
  "mr": 
@@ -81,6 +111,16 @@
      "hyla_dim": 100,
      "lambda_scale": 0.01,
      "lr_e": 0.005,
+     "lr_c": 0.001,
+     "epochs": 200,
+     "quiet": false
+  },
+  "lorentz":
+  {
+     "he_dim": 50,
+     "hyla_dim": 100,
+     "lambda_scale": 0.01,
+     "lr_e": 0.005, 
      "lr_c": 0.001,
      "epochs": 200,
      "quiet": false

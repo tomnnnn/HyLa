@@ -25,7 +25,12 @@ Tune Cora for Lorentz with 30 random configurations and 3 seeds each::
 Full grid for several datasets (``-grid`` ignores ``-n-trials``)::
 
     python tune-nc.py -datasets citeseer cora disease_nc pubmed airport \
-        -manifold lorentz -he_dim 16 -grid -seeds 1 2 3 -jobs 8
+        -manifold lorentz -grid -seeds 1 2 3 -jobs 8
+
+``he_dim`` defaults to the paper protocol per dataset: 16 for every dataset
+except ``reddit``, which uses 50 (Appendix E, Table 5).  Pass ``-he_dim 16``
+to force a single dimension for all datasets.  Datasets with different
+dimensions are written to their matching ``hyper_parameters_{dim}d...`` file.
 
 Custom search space (JSON, see ``DEFAULT_SEARCH_SPACE``)::
 
@@ -73,6 +78,18 @@ TUNABLE_KEYS = [
     "lr_c",
     "epochs",
 ]
+
+# The paper (Appendix E, Table 5) uses a 16-dimensional hyperbolic space for
+# every node-classification dataset except Reddit, which uses 50.
+DEFAULT_HE_DIM = 16
+DATASET_HE_DIMS = {"reddit": 50}
+
+
+def dataset_he_dim(dataset: str, args: argparse.Namespace) -> int:
+    if args.he_dim is not None:
+        return args.he_dim
+    return DATASET_HE_DIMS.get(dataset, DEFAULT_HE_DIM)
+
 
 DEFAULT_SEARCH_SPACE = {
     "hyla_dim": [100, 250, 500],
@@ -138,8 +155,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "-he_dim",
         type=int,
-        default=16,
-        help="hyperbolic embedding dimension; also used in the output filename (default: 16)",
+        default=None,
+        help=(
+            "hyperbolic embedding dimension; also used in the output filename "
+            "(default: dataset-specific, following the paper: reddit=50, others=16)"
+        ),
     )
     parser.add_argument(
         "-seeds",
@@ -376,7 +396,7 @@ def build_command(
         "-model",
         args.model,
         "-he_dim",
-        str(args.he_dim),
+        str(dataset_he_dim(dataset, args)),
         "-seed",
         str(seed),
         "-gpu",
@@ -475,13 +495,15 @@ def mean_std(values: list[float]) -> tuple[float, float]:
     return mean, std
 
 
-def load_base_entry(dataset: str, args: argparse.Namespace, output_path: Path) -> dict:
+def load_base_entry(
+    dataset: str, args: argparse.Namespace, output_path: Path, he_dim: int
+) -> dict:
     candidates = []
     if args.base:
         candidates.append(Path(args.base))
     candidates.append(output_path)
-    candidates.append(SCRIPT_DIR / f"hyper_parameters_{args.he_dim}d_{args.manifold}.json")
-    candidates.append(SCRIPT_DIR / f"hyper_parameters_{args.he_dim}d.json")
+    candidates.append(SCRIPT_DIR / f"hyper_parameters_{he_dim}d_{args.manifold}.json")
+    candidates.append(SCRIPT_DIR / f"hyper_parameters_{he_dim}d.json")
 
     for path in candidates:
         if not path.exists():
@@ -701,48 +723,69 @@ def main() -> None:
     space = load_search_space(args.search_space)
     configs = enumerate_configs(space, args.n_trials, args.grid, args.search_seed)
 
-    if args.output:
-        output_path = Path(args.output)
-    else:
-        output_path = (
-            SCRIPT_DIR
-            / f"hyper_parameters_{args.he_dim}d_{args.manifold}.json"
+    # Datasets can need different embedding dimensions (Reddit uses 50), and
+    # ``-tuned`` selects the file by dimension.  Group the requested datasets
+    # so each group writes to the matching ``hyper_parameters_{dim}d...`` file.
+    groups: dict[int, list[str]] = {}
+    for dataset in args.datasets:
+        groups.setdefault(dataset_he_dim(dataset, args), []).append(dataset)
+
+    output_override = Path(args.output) if args.output else None
+    if output_override is not None and len(groups) > 1:
+        raise SystemExit(
+            "-output cannot be combined with datasets that use different "
+            "embedding dimensions; leave -output unset so each group gets its "
+            "own hyper_parameters_{dim}d... file"
         )
-    output_path.parent.mkdir(parents=True, exist_ok=True)
 
     print(
-        f"manifold={args.manifold} model={args.model} he_dim={args.he_dim} "
+        f"manifold={args.manifold} model={args.model} "
         f"configs={len(configs)} seeds={args.seeds} jobs={args.jobs}"
     )
     print(f"search space: {json.dumps(space, sort_keys=True)}")
-    print(f"output: {output_path}")
 
-    for dataset in args.datasets:
-        report = tune_dataset(dataset, configs, args)
-        if args.dry_run:
-            continue
-
-        best = report["best"]
-        base_entry = load_base_entry(dataset, args, output_path)
-        entry = {}
-        entry.update(GLOBAL_DEFAULTS)
-        entry.update(base_entry)
-        entry.update(best["config"])
-        entry["he_dim"] = args.he_dim
-        entry = {key: entry[key] for key in ["he_dim"] + TUNABLE_KEYS if key in entry}
-
-        write_tuned(output_path, dataset, entry, args.fresh)
-
-        trials_path = output_path.with_name(
-            f"{output_path.stem}_trials_{dataset}.json"
+    for he_dim, group_datasets in groups.items():
+        if output_override is not None:
+            output_path = output_override
+        else:
+            output_path = (
+                SCRIPT_DIR
+                / f"hyper_parameters_{he_dim}d_{args.manifold}.json"
+            )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        print(
+            f"he_dim={he_dim} datasets={' '.join(group_datasets)} "
+            f"output={output_path}"
         )
-        trials_payload = {"leaderboard": report["leaderboard"]}
-        if "screening" in report:
-            trials_payload["screening_leaderboard"] = report["screening"]
-        trials_path.write_text(json.dumps(trials_payload, indent=1) + "\n")
 
-        print(f"\n[{dataset}] best -> {entry}")
-        print(f"[{dataset}] wrote {output_path} and {trials_path}")
+        for dataset in group_datasets:
+            report = tune_dataset(dataset, configs, args)
+            if args.dry_run:
+                continue
+
+            best = report["best"]
+            base_entry = load_base_entry(dataset, args, output_path, he_dim)
+            entry = {}
+            entry.update(GLOBAL_DEFAULTS)
+            entry.update(base_entry)
+            entry.update(best["config"])
+            entry["he_dim"] = he_dim
+            entry = {
+                key: entry[key] for key in ["he_dim"] + TUNABLE_KEYS if key in entry
+            }
+
+            write_tuned(output_path, dataset, entry, args.fresh)
+
+            trials_path = output_path.with_name(
+                f"{output_path.stem}_trials_{dataset}.json"
+            )
+            trials_payload = {"leaderboard": report["leaderboard"]}
+            if "screening" in report:
+                trials_payload["screening_leaderboard"] = report["screening"]
+            trials_path.write_text(json.dumps(trials_payload, indent=1) + "\n")
+
+            print(f"\n[{dataset}] best -> {entry}")
+            print(f"[{dataset}] wrote {output_path} and {trials_path}")
 
 
 if __name__ == "__main__":

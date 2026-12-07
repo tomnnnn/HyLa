@@ -3,3 +3,5 @@ hype/__pycache__/*
 hype/manifolds/__pycache__/*
 nc/dataset/reddit/*
 *results*.txt*
+/nc/datasets/reddit
+/nc/logs

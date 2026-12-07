@@ -15,13 +15,13 @@ Example
 -------
 Tune and benchmark Lorentz on all node-classification datasets::
 
-    python run-nc.py -manifold lorentz -he_dim 16 \
+    python run-nc.py -manifold lorentz \
         -n-trials 30 -screen-epochs 20 -top-k 5 -tune-seeds 1 2 3 \
         -runs 10 -jobs 16 -gpus 0 1 2 3
 
 Benchmark an already-tuned configuration (no search)::
 
-    python run-nc.py -manifold lorentz -he_dim 16 -skip-tuning -runs 10
+    python run-nc.py -manifold lorentz -skip-tuning -runs 10
 
 A smaller/faster run::
 
@@ -30,9 +30,11 @@ A smaller/faster run::
         -runs 10 -jobs 8
 
 Dataset-specific flags are applied automatically: ``airport`` uses node-level
-features (no ``-use_feats``) and ``reddit`` is trained inductively, matching
-``train-nc.sh``.  Note that ``HyLa.py`` reports F1 for ``reddit`` (the metric
-is still stored under ``test_acc``).
+features (no ``-use_feats``), ``reddit`` is trained inductively, and the
+hyperbolic embedding dimension follows the paper (16 everywhere except
+``reddit``, which uses 50).  Pass ``-he_dim`` to force one dimension for every
+dataset.  Note that ``HyLa.py`` reports F1 for ``reddit`` (the metric is still
+stored under ``test_acc``).
 """
 
 from __future__ import annotations
@@ -63,6 +65,33 @@ DEFAULT_DATASETS = [
     "airport",
     "reddit",
 ]
+
+# The paper (Appendix E, Table 5) uses a 16-dimensional hyperbolic space for
+# every node-classification dataset except Reddit, which uses 50.
+DEFAULT_HE_DIM = 16
+DATASET_HE_DIMS = {"reddit": 50}
+
+
+def dataset_he_dim(dataset: str, args: argparse.Namespace) -> int:
+    if args.he_dim is not None:
+        return args.he_dim
+    return DATASET_HE_DIMS.get(dataset, DEFAULT_HE_DIM)
+
+
+def tuned_path(args: argparse.Namespace, he_dim: int) -> Path:
+    return SCRIPT_DIR / f"hyper_parameters_{he_dim}d_{args.manifold}.json"
+
+
+def effective_tuned_path(args: argparse.Namespace, he_dim: int) -> Path:
+    """Return the file ``HyLa.py -tuned`` actually loads for this dimension."""
+    manifold_specific = tuned_path(args, he_dim)
+    if manifold_specific.exists():
+        return manifold_specific
+    manifold_agnostic = SCRIPT_DIR / f"hyper_parameters_{he_dim}d.json"
+    if manifold_agnostic.exists():
+        return manifold_agnostic
+    return manifold_specific
+
 
 METRIC_RE = re.compile(
     r'"\|\|\s*'
@@ -106,8 +135,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "-he_dim",
         type=int,
-        default=16,
-        help="hyperbolic embedding dimension (default: 16)",
+        default=None,
+        help=(
+            "force one hyperbolic embedding dimension for every dataset "
+            "(default: dataset-specific, following the paper: reddit=50, others=16)"
+        ),
     )
 
     # ---- tuning stage -----------------------------------------------------
@@ -280,10 +312,6 @@ def save_json(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
-def tuned_path(args: argparse.Namespace) -> Path:
-    return SCRIPT_DIR / f"hyper_parameters_{args.he_dim}d_{args.manifold}.json"
-
-
 def run_subprocess(cmd: list[str], args: argparse.Namespace):
     threads = args.threads_per_job
     if threads <= 0 and args.jobs > 1:
@@ -311,19 +339,21 @@ def run_subprocess(cmd: list[str], args: argparse.Namespace):
     return proc, time.time() - started
 
 
-def build_tune_command(args: argparse.Namespace) -> list[str]:
+def build_tune_command(
+    args: argparse.Namespace, datasets: list[str], he_dim: int
+) -> list[str]:
     cmd = [
         sys.executable,
         "-u",
         str(TUNE_PY),
         "-datasets",
-        *args.datasets,
+        *datasets,
         "-manifold",
         args.manifold,
         "-model",
         args.model,
         "-he_dim",
-        str(args.he_dim),
+        str(he_dim),
         "-seeds",
         *[str(seed) for seed in args.tune_seeds],
         "-n-trials",
@@ -371,7 +401,7 @@ def build_hyla_command(
         "-model",
         args.model,
         "-he_dim",
-        str(args.he_dim),
+        str(dataset_he_dim(dataset, args)),
         "-seed",
         str(seed),
         "-gpu",
@@ -410,24 +440,45 @@ def run_benchmark_one(
     return {"metrics": metrics, "elapsed": elapsed}
 
 
-def check_tuned_coverage(path: Path, datasets: list[str]) -> None:
-    if not path.exists():
-        print(
-            f"WARNING: {path.name} does not exist; HyLa.py -tuned will fall back "
-            "to the manifold-agnostic hyper-parameters."
+def check_tuned_coverage(datasets: list[str], args: argparse.Namespace) -> None:
+    by_path: dict[Path, list[str]] = {}
+    for dataset in datasets:
+        by_path.setdefault(tuned_path(args, dataset_he_dim(dataset, args)), []).append(
+            dataset
         )
-        return
-    try:
-        tuned = json.loads(path.read_text())
-    except (json.JSONDecodeError, OSError):
-        print(f"WARNING: could not read {path}.")
-        return
-    missing = [dataset for dataset in datasets if dataset not in tuned]
-    if missing:
-        print(
-            f"WARNING: {path.name} has no entry for {missing}; those will use "
-            "the fallback hyper-parameters."
-        )
+
+    for path, path_datasets in by_path.items():
+        if not path.exists():
+            print(
+                f"WARNING: {path.name} does not exist; HyLa.py -tuned will fall back "
+                "to the manifold-agnostic hyper-parameters for "
+                f"{' '.join(path_datasets)}."
+            )
+            continue
+        try:
+            tuned = json.loads(path.read_text())
+        except (json.JSONDecodeError, OSError):
+            print(f"WARNING: could not read {path}.")
+            continue
+        missing = [dataset for dataset in path_datasets if dataset not in tuned]
+        if missing:
+            print(
+                f"WARNING: {path.name} has no entry for {missing}; those will use "
+                "the fallback hyper-parameters."
+            )
+
+
+def tuned_signature(datasets: list[str], args: argparse.Namespace) -> dict:
+    return {
+        dataset: {
+            "he_dim": dataset_he_dim(dataset, args),
+            "path": effective_tuned_path(args, dataset_he_dim(dataset, args)).name,
+            "sha256": file_digest(
+                effective_tuned_path(args, dataset_he_dim(dataset, args))
+            ),
+        }
+        for dataset in datasets
+    }
 
 
 def summarize(results: dict[str, dict[str, dict]]) -> dict[str, dict]:
@@ -521,40 +572,44 @@ def main() -> None:
         else SCRIPT_DIR / f"summary_{args.manifold}{tag}.json"
     )
     checkpoint_path = SCRIPT_DIR / f"benchmark_{args.manifold}{tag}.json"
-    tuned = tuned_path(args)
+    he_dims = {dataset: dataset_he_dim(dataset, args) for dataset in datasets}
+    tuned_files = sorted({tuned_path(args, he_dims[dataset]).name for dataset in datasets})
 
     print("=" * 70)
     print("HyLa node-classification pipeline")
     print("=" * 70)
     print(f"manifold : {args.manifold}")
-    print(f"he_dim   : {args.he_dim}")
+    print(f"he_dim   : {' '.join(f'{d}={he_dims[d]}' for d in datasets)}")
     print(f"model    : {args.model}")
     print(f"datasets : {' '.join(datasets)}")
     print(f"seeds    : {' '.join(str(seed) for seed in seeds)}")
-    print(f"tuned    : {tuned.name}")
+    print(f"tuned    : {', '.join(tuned_files)}")
     print(f"results  : {results_path}")
     print(f"summary  : {summary_path}")
 
     # ---- stage 1: tuning --------------------------------------------------
     if args.skip_tuning:
         print("\n[1/2] Tuning skipped (-skip-tuning)")
-        check_tuned_coverage(tuned, datasets)
     else:
         print("\n[1/2] Tuning")
-        tune_cmd = build_tune_command(args)
-        if args.dry_run:
-            print("  " + " ".join(tune_cmd))
-        else:
-            subprocess.run(tune_cmd, check=True, cwd=str(SCRIPT_DIR))
-            check_tuned_coverage(tuned, datasets)
+        groups: dict[int, list[str]] = {}
+        for dataset in datasets:
+            groups.setdefault(he_dims[dataset], []).append(dataset)
+        for he_dim, group_datasets in groups.items():
+            tune_cmd = build_tune_command(args, group_datasets, he_dim)
+            if args.dry_run:
+                print("  " + " ".join(tune_cmd))
+            else:
+                subprocess.run(tune_cmd, check=True, cwd=str(SCRIPT_DIR))
+    check_tuned_coverage(datasets, args)
 
     # ---- stage 2: benchmark ----------------------------------------------
     print("\n[2/2] Benchmark")
     checkpoint = {
         "manifold": args.manifold,
-        "he_dim": args.he_dim,
+        "he_dims": he_dims,
         "model": args.model,
-        "tuned_sha256": file_digest(tuned),
+        "tuned": tuned_signature(datasets, args),
         "seeds": seeds,
         "results": {},
     }
@@ -566,13 +621,13 @@ def main() -> None:
             existing = None
         if existing and all(
             existing.get(key) == checkpoint[key]
-            for key in ("manifold", "he_dim", "model", "tuned_sha256")
+            for key in ("manifold", "he_dims", "model", "tuned")
         ):
             checkpoint["results"] = existing.get("results", {})
             print(f"  resuming from {checkpoint_path.name}")
         else:
             print(
-                f"  ignoring {checkpoint_path.name}: manifold/he_dim/model or "
+                f"  ignoring {checkpoint_path.name}: manifold/he_dims/model or "
                 "tuned hyper-parameters changed"
             )
 
@@ -657,7 +712,7 @@ def main() -> None:
         summary_path,
         {
             "manifold": args.manifold,
-            "he_dim": args.he_dim,
+            "he_dims": he_dims,
             "model": args.model,
             "seeds": seeds,
             "datasets": summary,
