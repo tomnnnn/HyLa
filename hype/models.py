@@ -21,8 +21,18 @@ class HyLa(nn.Module):
     def forward(self):
         with torch.no_grad():
             e_all = self.manifold.normalize(self.lt.weight)
-        e_all = self.manifold.to_poincare_ball(e_all)
-        PsK = PoissonKernel(e_all, self.boundary.to(e_all.device))
+        if getattr(self.manifold, 'is_lorentz', False):
+            x0 = e_all.narrow(-1, 0, 1)
+            xbar = e_all.narrow(-1, 1, self.dim)
+            boundary = self.boundary.to(e_all.device)
+            # 1/s with s = x0 - <xbar, w> equals the Poincare kernel
+            # (1 - |z|^2) / |z - w|^2 exactly, but avoids the coordinate
+            # round trip near the boundary.
+            s = x0 - xbar @ boundary.t()
+            PsK = 1.0 / s.clamp_min(self.manifold.eps)
+        else:
+            e_all = self.manifold.to_poincare_ball(e_all)
+            PsK = PoissonKernel(e_all, self.boundary.to(e_all.device))
         angles = self.Lambdas.to(e_all.device)/2.0 * torch.log(PsK)
         eigs = torch.cos(angles + self.bias.to(e_all.device)) * torch.sqrt(PsK)**(self.dim-1)
         return eigs

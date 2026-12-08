@@ -140,6 +140,12 @@ def main():
                         help='order of adjaceny matrix in SGC precomputation, only for transductive experiments')
     parser.add_argument('-manifold', type=str, default='poincare',
                         choices=list(MANIFOLDS.keys()) + ['none'], help='model of hyperbolic space')   
+    parser.add_argument('-lorentz_retraction', type=str,
+                        choices=['poincare_equiv', 'exp'],
+                        default='poincare_equiv',
+                        help='retraction for the Lorentz model (ignored for other manifolds)')
+    parser.add_argument('-lorentz_step_cap', type=float, default=None,
+                        help='optional tangent-norm cap for the native Lorentz exp map (default: off)')
     parser.add_argument('-model', type=str, default='hyla',
                         choices=['hyla', 'rff', 'none'], help='feature model class, hyla|rff|none')
     parser.add_argument('-lr_e', type=float, default=0.1,

@@ -23,7 +23,13 @@ MODELS = {
 def build_model(opt, N):
     if isinstance(opt, argparse.Namespace):
         opt = vars(opt)
-    manifold = MANIFOLDS[opt['manifold']](K=None)
+    manifold_name = opt['manifold']
+    manifold_kwargs = {'K': None}
+    if manifold_name == 'lorentz':
+        manifold_kwargs['retraction'] = opt.get(
+            'lorentz_retraction', 'poincare_equiv')
+        manifold_kwargs['step_cap'] = opt.get('lorentz_step_cap', None)
+    manifold = MANIFOLDS[manifold_name](**manifold_kwargs)
     return MODELS[opt['model']](
         manifold,
         dim=opt['he_dim'],
