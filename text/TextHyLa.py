@@ -225,16 +225,11 @@ def main():
     log = logging.getLogger('HyLa')
     logging.basicConfig(level=log_level, format='%(message)s', stream=sys.stdout)
 
-    # set default tensor type
+    # use the original float64 implementation
+    torch.set_default_dtype(torch.float64)
     # set device
-    if opt.gpu >= 0 and torch.cuda.is_available():
-        opt.device = torch.device(f'cuda:{opt.gpu}')
-    elif getattr(torch.backends, 'mps', None) is not None and torch.backends.mps.is_available():
-        if opt.progress:
-            log.info('using Metal (mps)')
-        opt.device = torch.device('mps')
-    else:
-        opt.device = torch.device('cpu')
+    opt.device = torch.device(
+        f'cuda:{opt.gpu}' if opt.gpu >= 0 and torch.cuda.is_available() else 'cpu')
     
     sp_adj, index_dict, label_dict = load_corpus(f'{currentdir}/datasets/processed_data', opt.dataset, inductive=opt.inductive)
     if opt.progress:
@@ -255,7 +250,7 @@ def main():
     if opt.inductive:
         if opt.progress:
             log.info('HyLa at feature level for inductive experiments, data processing')
-        adj_dense = sparse_to_torch_dense(sp_adj, device='cpu')
+        adj_dense = sparse_to_torch_dense(sp_adj, device='cpu').double()
         feat_dict = {'train':adj_dense[index_dict['train'], :], 'val':adj_dense[index_dict['val'], :], 'test':adj_dense[index_dict['test'], :]}
     else:
         if opt.progress:
@@ -263,11 +258,11 @@ def main():
         if opt.dataset=='20ng':
             with open(f"{currentdir}/datasets/processed_data/20ng.pkl", "rb") as prep:
                 feat_dict =  pkl.load(prep)
-            feat_dict = {'train':feat_dict['train'], 'val':feat_dict['val'], 'test':feat_dict['test']}
+            feat_dict = {'train':feat_dict['train'].double(), 'val':feat_dict['val'].double(), 'test':feat_dict['test'].double()}
         else:
             adj_dense = sparse_to_torch_dense(sp_adj, device='cpu')
             if opt.order==1:#accuracy doesn't change, explore why
-                feat_dict = {'train':adj_dense[index_dict['train'], :], 'val':adj_dense[index_dict['val'], :], 'test':adj_dense[index_dict['test'], :]}
+                feat_dict = {'train':adj_dense[index_dict['train'], :].double(), 'val':adj_dense[index_dict['val'], :].double(), 'test':adj_dense[index_dict['test'], :].double()}
             else:
                 adj = sparse_to_torch_sparse(sp_adj, device='cpu')
                 feat_dict, precompute_time = sgc_precompute_text(adj, adj_dense, opt.order-1, index_dict)

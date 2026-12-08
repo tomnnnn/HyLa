@@ -199,14 +199,11 @@ def main():
     log = logging.getLogger('HyLa')
     logging.basicConfig(level=log_level, format='%(message)s', stream=sys.stdout)
 
-    # set default tensor type
+    # use the original float64 implementation
+    torch.set_default_dtype(torch.float64)
     # set device
-    if opt.gpu >= 0 and torch.cuda.is_available():
-        opt.device = torch.device(f'cuda:{opt.gpu}')
-    elif getattr(torch.backends, 'mps', None) is not None and torch.backends.mps.is_available():
-        opt.device = torch.device('mps')
-    else:
-        opt.device = torch.device('cpu')
+    opt.device = torch.device(
+        f'cuda:{opt.gpu}' if opt.gpu >= 0 and torch.cuda.is_available() else 'cpu')
     
     # here for loading adj things for classification task
     data_path = f'{currentdir}/datasets/' + opt.dataset + '/'
