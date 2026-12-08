@@ -7,9 +7,11 @@ This script does two things:
    The tuned values are written to
    ``hyper_parameters_{he_dim}d_{manifold}.json``, which ``HyLa.py -tuned``
    picks up automatically.
-2. **Benchmark** the tuned configuration by running ``HyLa.py -tuned`` over
-   several seeds for every dataset and reporting the mean and variance of the
-   test accuracy.
+2. **Train and benchmark** the tuned configuration by running ``HyLa.py
+   -tuned`` over several seeds for every dataset.  It reports the final
+   validation and test accuracy as ``mean +/- std`` and writes a LaTeX table
+   in the format of the paper (datasets as columns, mean ``+/-`` std per
+   split).
 
 Example
 -------
@@ -107,10 +109,20 @@ METRIC_KEYS = [
     "test_acc",
 ]
 
+# Metrics with per-seed statistics in the summary and paper table.  The paper
+# reports the final model (no early stopping), so the final-epoch validation
+# accuracy is paired with the test accuracy of that same model.
+REPORT_METRICS = ["last_train_acc", "last_val_acc", "test_acc"]
+
+PAPER_METRICS = [
+    ("last_val_acc", "Val accuracy"),
+    ("test_acc", "Test accuracy / Micro F1"),
+]
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Tune HyLa hyperparameters, then benchmark mean/variance of test accuracy",
+        description="Tune HyLa hyperparameters, then report val/test mean and std in paper format",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
@@ -274,6 +286,14 @@ def parse_args() -> argparse.Namespace:
         "-summary",
         default=None,
         help="summary JSON path (default: summary_{manifold}[_{tag}].json)",
+    )
+    parser.add_argument(
+        "-paper",
+        default=None,
+        help=(
+            "paper-format LaTeX table path "
+            "(default: paper_{manifold}[_{tag}].tex)"
+        ),
     )
     parser.add_argument(
         "-fresh",
@@ -481,27 +501,61 @@ def tuned_signature(datasets: list[str], args: argparse.Namespace) -> dict:
     }
 
 
+def metric_stats(values: list[float]) -> dict:
+    """Return summary statistics for one metric over several seeds."""
+    n = len(values)
+    mean = statistics.mean(values)
+    variance = statistics.variance(values) if n > 1 else 0.0
+    std = statistics.stdev(values) if n > 1 else 0.0
+    return {
+        "n": n,
+        "mean": mean,
+        "variance": variance,
+        "std": std,
+        "min": min(values),
+        "max": max(values),
+        "values": values,
+    }
+
+
 def summarize(results: dict[str, dict[str, dict]]) -> dict[str, dict]:
+    """Summarize final train/val/test metrics for every dataset.
+
+    The top-level ``mean``/``std``/... fields remain the test-accuracy
+    statistics for backwards compatibility; the per-metric breakdown lives
+    under ``metrics``.
+    """
     summary = {}
     for dataset, seed_runs in results.items():
-        values = []
+        values_by_metric: dict[str, list[float]] = {
+            key: [] for key in REPORT_METRICS
+        }
         for run in seed_runs.values():
             metrics = run.get("metrics")
-            if metrics and "test_acc" in metrics:
-                values.append(metrics["test_acc"])
-        if not values:
+            if not metrics:
+                continue
+            for key in values_by_metric:
+                if key in metrics:
+                    values_by_metric[key].append(metrics[key])
+
+        if not values_by_metric["test_acc"]:
             continue
-        mean = statistics.mean(values)
-        variance = statistics.variance(values) if len(values) > 1 else 0.0
-        std = statistics.stdev(values) if len(values) > 1 else 0.0
+
+        stats = {
+            key: metric_stats(values)
+            for key, values in values_by_metric.items()
+            if values
+        }
+        test = stats["test_acc"]
         summary[dataset] = {
-            "n": len(values),
-            "mean": mean,
-            "variance": variance,
-            "std": std,
-            "min": min(values),
-            "max": max(values),
-            "values": values,
+            "n": test["n"],
+            "mean": test["mean"],
+            "variance": test["variance"],
+            "std": test["std"],
+            "min": test["min"],
+            "max": test["max"],
+            "values": test["values"],
+            "metrics": stats,
         }
     return summary
 
@@ -530,27 +584,91 @@ def write_results_log(
     path.write_text("\n".join(lines) + "\n")
 
 
-def print_summary(summary: dict[str, dict], datasets: list[str]) -> None:
-    print("\nFinal benchmark results")
-    print(
-        f"{'dataset':<14} {'n':>3}  {'mean':>7}  {'variance':>9}  {'std':>6}  mean +/- std"
+def latex_escape(text: str) -> str:
+    """Escape characters that are special in LaTeX."""
+    replacements = {
+        "\\": r"\textbackslash{}",
+        "&": r"\&",
+        "%": r"\%",
+        "$": r"\$",
+        "#": r"\#",
+        "_": r"\_",
+        "{": r"\{",
+        "}": r"\}",
+        "~": r"\textasciitilde{}",
+        "^": r"\textasciicircum{}",
+    }
+    return "".join(replacements.get(ch, ch) for ch in text)
+
+
+def format_mean_std(stats: dict | None) -> str:
+    if not stats:
+        return "--"
+    return f"{stats['mean']:.2f} $\\pm$ {stats['std']:.2f}"
+
+
+def write_paper_table(
+    path: Path,
+    datasets: list[str],
+    summary: dict[str, dict],
+    n_runs: int,
+) -> str:
+    """Write a paper-style LaTeX table and return its tabular body.
+
+    Mirrors Table 1 of the paper: datasets are columns and each cell is
+    ``mean +/- std`` over the benchmark runs.  Both the final validation and
+    final test accuracy are reported.
+    """
+    lines = [
+        r"\begin{tabular}{l" + "c" * len(datasets) + "}",
+        r"\toprule",
+        " & ".join(["Split", *[latex_escape(name) for name in datasets]]) + r" \\",
+        r"\midrule",
+    ]
+    for key, label in PAPER_METRICS:
+        cells = [
+            format_mean_std(summary.get(dataset, {}).get("metrics", {}).get(key))
+            for dataset in datasets
+        ]
+        lines.append(" & ".join([label, *cells]) + r" \\")
+    lines.extend([r"\bottomrule", r"\end{tabular}"])
+
+    comment = (
+        f"% Accuracy (%) averaged over {n_runs} run(s); "
+        "entries are mean $\\pm$ std.\n"
     )
-    print("-" * 70)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(comment + "\n".join(lines) + "\n")
+    return "\n".join(lines)
+
+
+def print_summary(summary: dict[str, dict], datasets: list[str]) -> None:
+    print("\nFinal benchmark results (final epoch)")
+    print(
+        f"{'dataset':<14} {'n':>3}  {'val mean +/- std':>17}  "
+        f"{'test mean +/- std':>18}"
+    )
+    print("-" * 60)
     for dataset in datasets:
         if dataset not in summary:
             print(f"{dataset:<14} {0:>3}  (no successful runs)")
             continue
         row = summary[dataset]
-        print(
-            f"{dataset:<14} {row['n']:>3}  {row['mean']:7.2f}  "
-            f"{row['variance']:9.3f}  {row['std']:6.2f}  "
-            f"{row['mean']:.2f} +/- {row['std']:.2f}"
-        )
+        val = row["metrics"].get("last_val_acc")
+        test = row["metrics"]["test_acc"]
+
+        def fmt(stats: dict | None) -> str:
+            if not stats:
+                return "--"
+            return f"{stats['mean']:.2f} +/- {stats['std']:.2f}"
+
+        print(f"{dataset:<14} {row['n']:>3}  {fmt(val):>17}  {fmt(test):>18}")
     present = [summary[dataset]["mean"] for dataset in datasets if dataset in summary]
     if present:
-        print("-" * 70)
+        print("-" * 60)
         print(
-            f"{'overall (mean of dataset means)':<38} {statistics.mean(present):7.2f}"
+            f"{'overall test (mean of dataset means)':<38} "
+            f"{statistics.mean(present):7.2f}"
         )
 
 
@@ -571,6 +689,11 @@ def main() -> None:
         if args.summary
         else SCRIPT_DIR / f"summary_{args.manifold}{tag}.json"
     )
+    paper_path = (
+        Path(args.paper)
+        if args.paper
+        else SCRIPT_DIR / f"paper_{args.manifold}{tag}.tex"
+    )
     checkpoint_path = SCRIPT_DIR / f"benchmark_{args.manifold}{tag}.json"
     he_dims = {dataset: dataset_he_dim(dataset, args) for dataset in datasets}
     tuned_files = sorted({tuned_path(args, he_dims[dataset]).name for dataset in datasets})
@@ -586,6 +709,7 @@ def main() -> None:
     print(f"tuned    : {', '.join(tuned_files)}")
     print(f"results  : {results_path}")
     print(f"summary  : {summary_path}")
+    print(f"paper    : {paper_path}")
 
     # ---- stage 1: tuning --------------------------------------------------
     if args.skip_tuning:
@@ -708,6 +832,12 @@ def main() -> None:
     # ---- report -----------------------------------------------------------
     summary = summarize(checkpoint["results"])
     write_results_log(results_path, datasets, checkpoint["results"])
+    paper_table = write_paper_table(
+        paper_path,
+        datasets,
+        summary,
+        n_runs=len(seeds),
+    )
     save_json(
         summary_path,
         {
@@ -725,8 +855,11 @@ def main() -> None:
     )
 
     print_summary(summary, datasets)
+    print("\nPaper-format table")
+    print(paper_table)
     print(f"\nWrote {results_path}")
     print(f"Wrote {summary_path}")
+    print(f"Wrote {paper_path}")
     print(f"Wrote {checkpoint_path}")
 
 

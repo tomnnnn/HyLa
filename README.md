@@ -75,7 +75,7 @@ python nc/tune-nc.py -datasets cora disease_nc -manifold lorentz -he_dim 16 \
 
 #### Full pipeline: tune, then benchmark
 
-`nc/run-nc.py` chains both stages: it tunes each dataset with `tune-nc.py`, then runs `HyLa.py -tuned` over N seeds per dataset and reports the mean, variance and standard deviation of the test accuracy:
+`nc/run-nc.py` chains both stages: it tunes each dataset with `tune-nc.py`, then trains the tuned configuration with `HyLa.py -tuned` over N seeds per dataset and reports the final validation and test accuracy as mean ± standard deviation. It also writes a LaTeX table in the paper's format (one column per dataset, one row each for val and test accuracy):
 
 ```bash
 python nc/run-nc.py -manifold lorentz \
@@ -83,7 +83,7 @@ python nc/run-nc.py -manifold lorentz \
     -runs 10 -jobs 16 -gpus 0 1 2 3
 ```
 
-It writes `nc/results_{manifold}.txt` (same format as `train-nc.sh`, readable by `parse_results.py`), `nc/summary_{manifold}.json` (mean/variance/std/min/max and per-seed values), and `nc/benchmark_{manifold}.json` (resumable checkpoint). Use `-skip-tuning` to benchmark existing tuned values, `-resume` to continue an interrupted benchmark, or `-datasets ...`/`-runs ...` to restrict the run. Dataset-specific `-use_feats`/`-inductive` flags and `he_dim` values (`reddit`=50, others=16) are applied automatically, and the same `-jobs`/`-gpus`/screening options as the tuner are available.
+It writes `nc/results_{manifold}.txt` (same format as `train-nc.sh`, readable by `parse_results.py`), `nc/summary_{manifold}.json` (train/val/test mean, variance, std, min/max and per-seed values), `nc/paper_{manifold}.tex` (booktabs table with val and test `mean ± std`), and `nc/benchmark_{manifold}.json` (resumable checkpoint). Use `-skip-tuning` to benchmark existing tuned values, `-resume` to continue an interrupted benchmark, or `-datasets ...`/`-runs ...` to restrict the run. Dataset-specific `-use_feats`/`-inductive` flags and `he_dim` values (`reddit`=50, others=16) are applied automatically, and the same `-jobs`/`-gpus`/screening options as the tuner are available.
 
 ### Text Classification
 We tune the hyperparameters with grid search for all datasets at both transductive (`./text/hyper_parameters_transductive.json`) and inductive (`./text/hyper_parameters_inductive.json`) setting. The hyperbolic embedding dimension follows the paper: 50 for every dataset except transductive MR, which uses 30 (inductive MR uses 50). Please specify training options (e.g. datasets) in `train-text.sh` and run
