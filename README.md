@@ -99,7 +99,7 @@ The shipped text hyperparameters are shared across manifolds (transductive) or k
 - transductive: `text/hyper_parameters_transductive_{manifold}.json`
 - inductive: `text/hyper_parameters_inductive_{manifold}.json`
 
-`text/run-text.py` chains tuning and benchmarking: it tunes each dataset, then runs `TextHyLa.py` over N seeds per dataset and reports the mean, variance and standard deviation of the test accuracy.
+`text/run-text.py` chains tuning and benchmarking: it tunes each dataset, then trains the tuned configuration with `TextHyLa.py` over N seeds per dataset and reports the final validation and test accuracy as mean ± standard deviation. It also writes a LaTeX table in the paper's format (one column per dataset, one row each for val and test accuracy).
 
 ```bash
 # Tune + benchmark Lorentz, transductive, 10 runs per dataset
@@ -119,7 +119,7 @@ python text/run-text.py -manifold lorentz -both-modes \
 python text/run-text.py -manifold lorentz -skip-tuning -runs 10
 ```
 
-Preprocessing (`remove_words.py` and `build_graph.py --seed 42`) runs automatically when a dataset's processed graph is missing; pass `-skip-preprocess` to disable it. The pipeline writes `text/results_{mode}_{manifold}.txt` (same format as `train-text.sh`, readable by `nc/parse_results.py`), `text/summary_{mode}_{manifold}.json` (mean/variance/std/min/max and per-seed values), and `text/benchmark_{mode}_{manifold}.json` (resumable checkpoint). Use `-resume`, `-datasets ...`, `-runs ...`, `-seeds ...`, `-tag ...` or the same `-jobs`/`-gpus`/screening options as the NC tuner. `TextHyLa.py` gained a `-no_hyperparams` flag (used by the tuner) so CLI values override the JSON, and it keeps loading the shipped files when no tuned file exists.
+Preprocessing (`remove_words.py` and `build_graph.py --seed 42`) runs automatically when a dataset's processed graph is missing; pass `-skip-preprocess` to disable it. The pipeline writes `text/results_{mode}_{manifold}.txt` (same format as `train-text.sh`, readable by `nc/parse_results.py`), `text/summary_{mode}_{manifold}.json` (train/val/test mean, variance, std, min/max and per-seed values), `text/paper_{mode}_{manifold}.tex` (booktabs table with val and test `mean ± std`), and `text/benchmark_{mode}_{manifold}.json` (resumable checkpoint). Use `-resume`, `-datasets ...`, `-runs ...`, `-seeds ...`, `-tag ...` or the same `-jobs`/`-gpus`/screening options as the NC tuner. `TextHyLa.py` gained a `-no_hyperparams` flag (used by the tuner) so CLI values override the JSON, and it keeps loading the shipped files when no tuned file exists.
 
 ### Some notes
 Early stopping is provided in the code, i.e., resume back to the model with best val accuracy, though it's not used when reporting results. Some of the code was also adapted from [poincare-embeddings](https://github.com/facebookresearch/poincare-embeddings) and [hgcn](https://github.com/HazyResearch/hgcn/blob/master/README.md) to set up e.g., baselines,  hyperbolic models and optimizers. 

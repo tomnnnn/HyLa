@@ -793,12 +793,12 @@ def sgc_precompute_text(adj, features, degree, index_dict):
     train_feats_range = train_feats_range[:, useful_features_dim]
     train_feats_min = train_feats_min[:, useful_features_dim]
     train_feats = (train_feats-train_feats_min)/train_feats_range
-    feat_dict["train"] = train_feats.float()
+    feat_dict["train"] = train_feats.double()
     for phase in ["test", "val"]:
         feats = features[:, index_dict[phase]]#.cuda()
         feats = torch.spmm(adj, feats).t()
         feats = feats[:, useful_features_dim]
-        feat_dict[phase] = ((feats-train_feats_min)/train_feats_range).cpu().float() # adj is symmetric!
+        feat_dict[phase] = ((feats-train_feats_min)/train_feats_range).cpu().double() # adj is symmetric!
     precompute_time = perf_counter()-start
     return feat_dict, precompute_time
 
@@ -808,7 +808,7 @@ def sgc_precompute_text_v1(adj, features, degree, index_dict):
     start = perf_counter()
     for i in range(degree):
         features = torch.spmm(adj, features)
-    train_feats = features[index_dict["train"], :].float()
+    train_feats = features[index_dict["train"], :].double()
     train_feats_max, _ = train_feats.max(dim=0, keepdim=True)
     train_feats_min, _ = train_feats.min(dim=0, keepdim=True)
     train_feats_range = train_feats_max-train_feats_min
@@ -818,7 +818,7 @@ def sgc_precompute_text_v1(adj, features, degree, index_dict):
     train_feats_min = train_feats_min[:, useful_features_dim]
     feat_dict["train"] = (train_feats-train_feats_min)/train_feats_range
     for phase in ["test", "val"]:
-        feats = features[index_dict[phase], :].float()
+        feats = features[index_dict[phase], :].double()
         feats = feats[:, useful_features_dim]
         feat_dict[phase] = ((feats-train_feats_min)/train_feats_range).cpu() # adj is symmetric!
     precompute_time = perf_counter()-start

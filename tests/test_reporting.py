@@ -1,4 +1,4 @@
-"""Tests for the val/test reporting of ``nc/run-nc.py``."""
+"""Tests for the val/test reporting of the NC and text pipelines."""
 
 from __future__ import annotations
 
@@ -7,12 +7,14 @@ from pathlib import Path
 
 import pytest
 
-RUN_NC = Path(__file__).resolve().parents[1] / "nc" / "run-nc.py"
+ROOT = Path(__file__).resolve().parents[1]
+RUNNERS = [ROOT / "nc" / "run-nc.py", ROOT / "text" / "run-text.py"]
 
 
-@pytest.fixture(scope="module")
-def run_nc():
-    spec = importlib.util.spec_from_file_location("run_nc", RUN_NC)
+@pytest.fixture(scope="module", params=RUNNERS, ids=["nc", "text"])
+def runner(request):
+    path = request.param
+    spec = importlib.util.spec_from_file_location(f"reporting_{path.stem}", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -48,8 +50,8 @@ def make_results() -> dict:
     }
 
 
-def test_summarize_reports_val_and_test(run_nc):
-    summary = run_nc.summarize(make_results())
+def test_summarize_reports_val_and_test(runner):
+    summary = runner.summarize(make_results())
 
     assert summary["cora"]["n"] == 2
     assert summary["cora"]["mean"] == pytest.approx(82.0)  # legacy test field
@@ -61,17 +63,17 @@ def test_summarize_reports_val_and_test(run_nc):
     assert summary["disease_nc"]["metrics"]["last_val_acc"]["std"] == 0.0
 
 
-def test_summarize_skips_datasets_without_test_results(run_nc):
-    summary = run_nc.summarize(
+def test_summarize_skips_datasets_without_test_results(runner):
+    summary = runner.summarize(
         {"cora": {"1": {"error": "timeout"}, "2": {"metrics": {"last_val_acc": 80.0}}}}
     )
     assert summary == {}
 
 
-def test_paper_table_is_dataset_columns_with_mean_and_std(run_nc, tmp_path):
-    summary = run_nc.summarize(make_results())
+def test_paper_table_is_dataset_columns_with_mean_and_std(runner, tmp_path):
+    summary = runner.summarize(make_results())
     path = tmp_path / "paper.tex"
-    table = run_nc.write_paper_table(
+    table = runner.write_paper_table(
         path, ["cora", "disease_nc"], summary, n_runs=2
     )
 
