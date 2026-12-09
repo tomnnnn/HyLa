@@ -154,6 +154,7 @@ def main():
     parser.add_argument('-inductive', action='store_true', default=False, help='inductive training, used for reddit.')
     parser.add_argument('-use_feats', action='store_true', default=False, help='whether embed in the feature level, otherwise node level')
     parser.add_argument('-tuned', action='store_true', default=False, help='whether use tuned hyper-parameters')
+    parser.add_argument('-init_scale', type=float, default=None, help='re-initialize the embeddings uniformly in [-init_scale, init_scale]')
     opt = parser.parse_args()
     
     if opt.tuned:
@@ -245,6 +246,8 @@ def main():
         
     # build feature models and setup optimizers
     model_f = build_model(opt, feature_dim).to(opt.device)
+    if opt.init_scale is not None:
+        model_f.lt.weight.data.uniform_(-opt.init_scale, opt.init_scale)
     if opt.lre_type == 'scale':
         opt.lr_e = opt.lr_e * len(data['idx_train'])
     if opt.manifold == 'euclidean':

@@ -87,3 +87,25 @@ class SGC(nn.Module):
 
     def forward(self, x):
         return self.W(x)
+
+
+class GCN(nn.Module):
+    def __init__(self, nfeat, nhid, nclass, dropout=0.0, layer_norm=False, row_norm=False):
+        super(GCN, self).__init__()
+
+        self.W1 = nn.Linear(nfeat, nhid)
+        self.W2 = nn.Linear(nhid, nclass, bias=False)
+        self.b2 = nn.Parameter(torch.zeros(nclass))
+        self.dropout = dropout
+        self.layer_norm = layer_norm
+        self.row_norm = row_norm
+
+    def forward(self, x, adj):
+        if self.layer_norm:
+            x = F.layer_norm(x, x.shape[-1:])
+        if self.row_norm:
+            x = x / x.abs().sum(1, keepdim=True).clamp(min=1e-12)
+        x = F.dropout(x, self.dropout, training=self.training)
+        x = F.relu(self.W1(x))
+        x = F.dropout(x, self.dropout, training=self.training)
+        return torch.spmm(adj, self.W2(x)) + self.b2
