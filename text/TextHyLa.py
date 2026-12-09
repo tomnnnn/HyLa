@@ -44,7 +44,7 @@ def test_regression(model_f, model_c, features, test_labels, metric='acc'):
         predictions = model_c(HyLa_features)
         del HyLa_features
         if metric == 'mr':
-            predict_class = torch.sigmoid(predictions.squeeze()).gt(0.5).float()
+            predict_class = torch.sigmoid(predictions.squeeze()).gt(0.5).to(test_labels.dtype)
             correct = torch.eq(predict_class, test_labels).long().sum().item()
             acc = correct/predict_class.size(0)
         else:

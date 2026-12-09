@@ -20,6 +20,29 @@ def runner(request):
     return module
 
 
+def test_tune_text_failure_diagnostics_include_subprocess_tail():
+    path = ROOT / "text" / "tune-text.py"
+    spec = importlib.util.spec_from_file_location("tune_text", path)
+    tune_text = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tune_text)
+
+    results = {
+        ("lr_e", 0.1): {
+            "config": {"lr_e": 0.1},
+            "runs": {
+                1: {
+                    "error": "no metrics (returncode=1)",
+                    "tail": "RuntimeError: CUDA out of memory",
+                }
+            },
+        }
+    }
+    message = tune_text.format_failures(results)
+
+    assert "lr_e=0.1 seed=1: no metrics (returncode=1)" in message
+    assert "RuntimeError: CUDA out of memory" in message
+
+
 def make_results() -> dict:
     return {
         "cora": {

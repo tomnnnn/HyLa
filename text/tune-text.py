@@ -774,6 +774,32 @@ def print_leaderboard(
         )
 
 
+def format_failures(
+    results: dict[tuple, dict], limit: int = 3, tail_lines: int = 25
+) -> str:
+    """Return readable diagnostics for failed runs.
+
+    ``run_configs`` keeps the subprocess tail for every failure.  Without
+    this, an all-failed dataset only reported ``no metrics`` and the actual
+    exception was lost.
+    """
+    details = []
+    for entry in results.values():
+        for seed, run in entry["runs"].items():
+            if "metrics" in run:
+                continue
+            tail = (run.get("tail") or "").strip().splitlines()
+            tail = "\n".join(f"    {line}" for line in tail[-tail_lines:])
+            details.append(
+                f"  {config_label(entry['config'])} seed={seed}: "
+                f"{run.get('error', 'unknown')}"
+                + (f"\n{tail}" if tail else "")
+            )
+            if len(details) >= limit:
+                return "\n".join(details)
+    return "\n".join(details) if details else "  (no failure details)"
+
+
 def tune_dataset(dataset: str, configs: list[dict], args: argparse.Namespace) -> dict:
     if args.dry_run:
         run_configs(dataset, configs, args.seeds, args)
@@ -791,7 +817,10 @@ def tune_dataset(dataset: str, configs: list[dict], args: argparse.Namespace) ->
         )
         screen_board = build_leaderboard(screen_results, args)
         if not screen_board:
-            raise RuntimeError(f"all screening runs failed for dataset {dataset!r}")
+            raise RuntimeError(
+                f"all screening runs failed for dataset {dataset!r}\n"
+                f"{format_failures(screen_results)}"
+            )
         print_leaderboard(dataset, screen_board, args, title=" [screening]")
 
         survivors = [row["config"] for row in screen_board[: args.top_k]]
@@ -804,7 +833,10 @@ def tune_dataset(dataset: str, configs: list[dict], args: argparse.Namespace) ->
         )
         leaderboard = build_leaderboard(final_results, args)
         if not leaderboard:
-            raise RuntimeError(f"all final runs failed for dataset {dataset!r}")
+            raise RuntimeError(
+                f"all final runs failed for dataset {dataset!r}\n"
+                f"{format_failures(final_results)}"
+            )
         print_leaderboard(dataset, leaderboard, args)
         return {
             "best": leaderboard[0],
@@ -815,7 +847,10 @@ def tune_dataset(dataset: str, configs: list[dict], args: argparse.Namespace) ->
     results = run_configs(dataset, configs, args.seeds, args)
     leaderboard = build_leaderboard(results, args)
     if not leaderboard:
-        raise RuntimeError(f"all runs failed for dataset {dataset!r}")
+        raise RuntimeError(
+            f"all runs failed for dataset {dataset!r}\n"
+            f"{format_failures(results)}"
+        )
     print_leaderboard(dataset, leaderboard, args)
     return {"best": leaderboard[0], "leaderboard": leaderboard}
 
